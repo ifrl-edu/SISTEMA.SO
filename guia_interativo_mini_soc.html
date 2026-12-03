@@ -1,0 +1,935 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mini SOC — Guia Interativo em Shell Script</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Estilos customizados para barras de rolagem e visual clássico do dialog Linux */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+        .dialog-shadow {
+            box-shadow: 10px 10px 0px rgba(0, 0, 0, 0.85);
+        }
+        .code-line-active {
+            background-color: rgba(16, 185, 129, 0.16);
+            border-left: 3px solid #10b981;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-200 font-sans min-h-screen flex flex-col selection:bg-emerald-500/30 selection:text-emerald-200">
+
+    <!-- Cabeçalho Principal -->
+    <header class="bg-slate-900/90 border-b border-slate-800 sticky top-0 z-30 backdrop-blur">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-mono font-bold text-lg">
+                    &gt;_
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold text-white tracking-tight">Mini SOC — Laboratório Interativo Bash</h1>
+                    <p class="text-xs sm:text-sm text-slate-400">Entenda linha por linha, visualize os pipes (<code class="text-emerald-400">|</code>) e simule o menu <code class="text-sky-400">dialog</code></p>
+                </div>
+            </div>
+
+            <!-- Navegação entre as 3 abas -->
+            <nav class="flex flex-wrap gap-2 bg-slate-950 p-1.5 rounded-xl border border-slate-800" aria-label="Abas de estudo">
+                <button id="tab-btn-codigo" onclick="mudarAba('codigo')" class="tab-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-emerald-600 text-white shadow">
+                    1. Código Linha a Linha
+                </button>
+                <button id="tab-btn-pipeline" onclick="mudarAba('pipeline')" class="tab-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-400 hover:text-white hover:bg-slate-800">
+                    2. Raio-X dos Pipes
+                </button>
+                <button id="tab-btn-terminal" onclick="mudarAba('terminal')" class="tab-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-400 hover:text-white hover:bg-slate-800">
+                    3. Simulador Terminal (dialog)
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Conteúdo Principal -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+
+        <!-- ===================================================================== -->
+        <!-- ABA 1: EXPLORADOR DE CÓDIGO INTERATIVO (LINHA POR LINHA)              -->
+        <!-- ===================================================================== -->
+        <section id="aba-codigo" class="space-y-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <span class="text-xs font-semibold uppercase tracking-wider text-emerald-400">Modo de Estudo Guiado</span>
+                    <p class="text-sm text-slate-300 mt-0.5">Clique em qualquer linha do script à esquerda ou use os botões para navegar e ler a explicação detalhada.</p>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button onclick="navegarLinha(-1)" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-medium border border-slate-700 transition">
+                        ← Anterior
+                    </button>
+                    <span id="contador-linha" class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 font-mono text-xs text-emerald-400">
+                        Linha 1 / 96
+                    </span>
+                    <button onclick="navegarLinha(1)" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium transition">
+                        Próxima →
+                    </button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <!-- Coluna Esquerda: Código com numeração clicável -->
+                <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-xl">
+                    <div class="bg-slate-950 px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <span class="w-3 h-3 rounded-full bg-rose-500/80"></span>
+                            <span class="w-3 h-3 rounded-full bg-amber-500/80"></span>
+                            <span class="w-3 h-3 rounded-full bg-emerald-500/80"></span>
+                            <span class="ml-2 font-mono text-xs text-slate-400">minisoc.sh (100% Shell Script)</span>
+                        </div>
+                        <button onclick="copiarCodigo()" id="btn-copiar" class="text-xs px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+                            Copiar Script
+                        </button>
+                    </div>
+                    <div id="lista-linhas-codigo" class="overflow-x-auto max-h-[640px] overflow-y-auto py-2 font-mono text-xs sm:text-sm leading-6">
+                        <!-- Preenchido via JavaScript -->
+                    </div>
+                </div>
+
+                <!-- Coluna Direita: Cartão de Explicação da Linha Selecionada -->
+                <div class="lg:col-span-5 lg:sticky lg:top-24 space-y-4">
+                    <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 sm:p-6 shadow-xl">
+                        <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                            <span id="card-badge-bloco" class="px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                                Cabeçalho
+                            </span>
+                            <span id="card-num-linha" class="font-mono text-xs text-slate-400">Linha 1</span>
+                        </div>
+
+                        <div class="mt-4">
+                            <h2 id="card-titulo" class="text-lg font-bold text-white">Shebang do Bash</h2>
+                            <div class="mt-3 p-3 rounded-lg bg-slate-950 border border-slate-800 font-mono text-xs sm:text-sm text-emerald-300 overflow-x-auto whitespace-pre-wrap" id="card-codigo-trecho">#!/usr/bin/env bash</div>
+                        </div>
+
+                        <div class="mt-4 space-y-3">
+                            <div>
+                                <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">O que esta linha faz:</h3>
+                                <p id="card-explicacao" class="mt-1 text-sm text-slate-200 leading-relaxed"></p>
+                            </div>
+
+                            <div class="p-3.5 rounded-lg bg-sky-950/40 border border-sky-800/50">
+                                <h4 class="text-xs font-semibold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
+                                    <span>Conceito de S.O. / Shell</span>
+                                </h4>
+                                <p id="card-conceito" class="mt-1 text-xs sm:text-sm text-sky-100/90 leading-relaxed"></p>
+                            </div>
+
+                            <div id="card-ia-box" class="hidden p-3 rounded-lg bg-amber-950/40 border border-amber-700/50">
+                                <p class="text-xs text-amber-300 font-medium">
+                                    Nota de Autoria: Esta linha contém a marcação <code class="font-mono bg-amber-900/60 px-1 rounded"># Claude</code> conforme declarado na proposta do projeto.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Atalhos rápidos para blocos importantes -->
+                    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                        <p class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2.5">Saltar para parte do código:</p>
+                        <div class="flex flex-wrap gap-2">
+                            <button onclick="selecionarLinha(1)" class="text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition">Configurações</button>
+                            <button onclick="selecionarLinha(16)" class="text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 transition">Filtro IPs (grep/cut)</button>
+                            <button onclick="selecionarLinha(17)" class="text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 transition">Filtro Usuários (sed)</button>
+                            <button onclick="selecionarLinha(20)" class="text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 transition">Laço while (Limite)</button>
+                            <button onclick="selecionarLinha(33)" class="text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 transition">Menu dialog</button>
+                            <button onclick="selecionarLinha(74)" class="text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-rose-300 transition">Whitelist e iptables</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===================================================================== -->
+        <!-- ABA 2: RAIO-X DO PIPELINE (GREP -> CUT / SED -> SORT -> UNIQ)          -->
+        <!-- ===================================================================== -->
+        <section id="aba-pipeline" class="hidden space-y-6">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div>
+                        <h2 class="text-lg font-bold text-white">Raio-X do Pipeline Linux (<code class="text-emerald-400">|</code>)</h2>
+                        <p class="text-sm text-slate-400 mt-1">
+                            No Linux, o caractere <code class="text-emerald-400 font-mono">|</code> (pipe) pega a saída de um comando e joga direto como entrada para o próximo. Edite o log abaixo ou simule ataques para ver cada etapa transformando o texto!
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap gap-2 shrink-0">
+                        <button onclick="simularAtaqueLog()" class="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-semibold transition shadow">
+                            + Simular Falha SSH
+                        </button>
+                        <button onclick="resetarLogExemplo()" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs sm:text-sm font-medium border border-slate-700 transition">
+                            Restaurar Log Padrão
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Área editável do /var/log/auth.log -->
+                <div class="mt-4">
+                    <label for="editor-log" class="block text-xs font-mono text-slate-400 mb-1.5">
+                        Conteúdo simulado de <span class="text-emerald-400">/var/log/auth.log</span> (você pode editar ou adicionar linhas):
+                    </label>
+                    <textarea id="editor-log" rows="7" oninput="atualizarPipeline()" class="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 focus:outline-none rounded-xl p-3.5 font-mono text-xs text-slate-300 leading-relaxed"></textarea>
+                </div>
+            </div>
+
+            <!-- Visualização em etapas dos dois pipelines -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- Pipeline 1: Extração de IPs -->
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <div>
+                            <span class="text-xs font-semibold uppercase tracking-wider text-emerald-400">Variável $ips</span>
+                            <h3 class="text-base font-bold text-white">Pipeline de Extração de Endereços IP</h3>
+                        </div>
+                        <span id="badge-total-falhas" class="px-2.5 py-1 rounded-md bg-slate-950 border border-slate-800 font-mono text-xs text-emerald-400">
+                            Total: 0
+                        </span>
+                    </div>
+
+                    <!-- Botões das etapas de IP -->
+                    <div class="flex flex-wrap gap-1.5" id="botoes-etapa-ip">
+                        <button onclick="selecionarEtapaIP(0)" class="etapa-ip-btn px-2.5 py-1.5 rounded-lg text-xs font-mono bg-emerald-600 text-white">1. grep "Failed"</button>
+                        <button onclick="selecionarEtapaIP(1)" class="etapa-ip-btn px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-800 text-slate-300 hover:bg-slate-700">2. grep -oE</button>
+                        <button onclick="selecionarEtapaIP(2)" class="etapa-ip-btn px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-800 text-slate-300 hover:bg-slate-700">3. cut -d' ' -f2</button>
+                        <button onclick="selecionarEtapaIP(3)" class="etapa-ip-btn px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-800 text-slate-300 hover:bg-slate-700">4. sort</button>
+                        <button onclick="selecionarEtapaIP(4)" class="etapa-ip-btn px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-800 text-slate-300 hover:bg-slate-700">5. uniq -c</button>
+                        <button onclick="selecionarEtapaIP(5)" class="etapa-ip-btn px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-800 text-slate-300 hover:bg-slate-700">6. sort -nr</button>
+                    </div>
+
+                    <div class="p-3 rounded-lg bg-slate-950 border border-slate-800">
+                        <p id="desc-etapa-ip" class="text-xs text-sky-300 font-medium mb-2"></p>
+                        <pre id="saida-etapa-ip" class="font-mono text-xs text-emerald-300 overflow-x-auto whitespace-pre-wrap min-h-[140px]"></pre>
+                    </div>
+                </div>
+
+                <!-- Pipeline 2: Extração de Usuários -->
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <div>
+                            <span class="text-xs font-semibold uppercase tracking-wider text-purple-400">Variável $usuarios</span>
+                            <h3 class="text-base font-bold text-white">Pipeline de Extração de Usuários (<code class="text-purple-300">sed</code>)</h3>
+                        </div>
+                        <span class="px-2.5 py-1 rounded-md bg-slate-950 border border-slate-800 font-mono text-xs text-purple-300">
+                            Sem awk
+                        </span>
+                    </div>
+
+                    <!-- Botões das etapas de Usuário -->
+                    <div class="flex flex-wrap gap-1.5" id="botoes-etapa-user">
+                        <button onclick="selecionarEtapaUser(0)" class="etapa-user-btn px-2.5 py-1.5 rounded-lg text-xs font-mono bg-purple-600 text-white">1. grep "Failed"</button>
+                        <button onclick="selecionarEtapaUser(1)" class="etapa-user-btn px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-800 text-slate-300 hover:bg-slate-700">2. sed -E</button>
+                        <button onclick="selecionarEtapaUser(2)" class="etapa-user-btn px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-800 text-slate-300 hover:bg-slate-700">3. sort</button>
+                        <button onclick="selecionarEtapaUser(3)" class="etapa-user-btn px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-800 text-slate-300 hover:bg-slate-700">4. uniq -c</button>
+                        <button onclick="selecionarEtapaUser(4)" class="etapa-user-btn px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-800 text-slate-300 hover:bg-slate-700">5. sort -nr</button>
+                    </div>
+
+                    <div class="p-3 rounded-lg bg-slate-950 border border-slate-800">
+                        <p id="desc-etapa-user" class="text-xs text-purple-300 font-medium mb-2"></p>
+                        <pre id="saida-etapa-user" class="font-mono text-xs text-emerald-300 overflow-x-auto whitespace-pre-wrap min-h-[140px]"></pre>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Resultado do laço while read ($suspeitos) -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                    <div>
+                        <h3 class="text-sm font-bold text-white">Resultado do Laço <code class="text-amber-400">while read -r qtd ip</code> (Variável <code class="text-amber-400">$suspeitos</code>)</h3>
+                        <p class="text-xs text-slate-400">Compara cada linha com <code class="text-slate-200">[ "$qtd" -ge 5 ]</code> para detectar força bruta.</p>
+                    </div>
+                    <span id="status-suspeitos" class="px-3 py-1 rounded-full text-xs font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/40 self-start">
+                        Alerta Ativo
+                    </span>
+                </div>
+                <pre id="saida-suspeitos" class="bg-slate-950 border border-slate-800 rounded-lg p-3.5 font-mono text-xs text-amber-300"></pre>
+            </div>
+        </section>
+
+        <!-- ===================================================================== -->
+        <!-- ABA 3: SIMULADOR INTERATIVO DO TERMINAL (DIALOG MINI SOC)             -->
+        <!-- ===================================================================== -->
+        <section id="aba-terminal" class="hidden space-y-5">
+            <!-- Barra de controles do ambiente simulado -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div class="flex flex-wrap items-center gap-4">
+                    <div>
+                        <span class="block text-xs text-slate-400">Modo de Execução (<code class="text-emerald-400">$EUID</code>):</span>
+                        <div class="mt-1 flex items-center gap-2">
+                            <button id="btn-modo-user" onclick="alternarRoot(false)" class="px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700 transition">
+                                ./minisoc.sh (Usuário comum)
+                            </button>
+                            <button id="btn-modo-root" onclick="alternarRoot(true)" class="px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-emerald-600 text-white border border-emerald-500 transition">
+                                sudo ./minisoc.sh (root / EUID=0)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <button onclick="reiniciarTerminal()" class="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs sm:text-sm font-semibold transition">
+                        ↻ Reiniciar Script
+                    </button>
+                </div>
+            </div>
+
+            <!-- Janela do Terminal Linux com fundo azul clássico do dialog -->
+            <div class="rounded-xl overflow-hidden border border-slate-700 shadow-2xl">
+                <!-- Barra superior do terminal -->
+                <div class="bg-slate-800 px-4 py-2.5 flex items-center justify-between border-b border-slate-700">
+                    <div class="flex items-center gap-2">
+                        <span class="w-3 h-3 rounded-full bg-rose-500"></span>
+                        <span class="w-3 h-3 rounded-full bg-amber-500"></span>
+                        <span class="w-3 h-3 rounded-full bg-emerald-500"></span>
+                        <span id="terminal-titulo-barra" class="ml-2 font-mono text-xs text-slate-300">root@LAB2-PXX: ~/minisoc — bash</span>
+                    </div>
+                    <span class="font-mono text-xs text-slate-400">WHITELIST: 127.0.0.1 ::1 | LIMITE: 5</span>
+                </div>
+
+                <!-- Área interna do terminal (azul dialog ou preto quando sai) -->
+                <div id="tela-terminal" class="bg-[#1b4999] min-h-[430px] p-4 sm:p-8 flex flex-col items-center justify-center font-mono transition-colors duration-200">
+                    <!-- Caixa do dialog renderizada dinamicamente aqui -->
+                    <div id="dialog-container" class="w-full max-w-xl"></div>
+                </div>
+            </div>
+
+            <!-- Estado interno do sistema (IPs bloqueados no iptables e arquivo gerado) -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-rose-400 mb-2">Regras ativas no Firewall (<code class="text-slate-300">iptables -L INPUT</code>)</h3>
+                    <div id="lista-iptables" class="font-mono text-xs text-slate-300 bg-slate-950 p-3 rounded-lg border border-slate-800 min-h-[72px]">
+                        Nenhum IP bloqueado ainda. Teste a Opção 5 do menu!
+                    </div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-emerald-400 mb-2">Arquivo <code class="text-slate-300">relatorio_minisoc.txt</code> (Opção 4)</h3>
+                    <pre id="conteudo-arquivo-relatorio" class="font-mono text-xs text-slate-300 bg-slate-950 p-3 rounded-lg border border-slate-800 min-h-[72px] whitespace-pre-wrap">Ainda não gerado. Escolha a Opção 4 no menu acima.</pre>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Rodapé -->
+    <footer class="border-t border-slate-900 bg-slate-950 py-4 px-4 text-center text-xs text-slate-500">
+        Projeto Mini SOC — Sistemas Operacionais • Desenvolvido estritamente em Bash (<code class="text-slate-400">grep</code>, <code class="text-slate-400">sed</code>, <code class="text-slate-400">cut</code>, <code class="text-slate-400">sort</code>, <code class="text-slate-400">uniq</code>, <code class="text-slate-400">dialog</code>, <code class="text-slate-400">iptables</code>)
+    </footer>
+
+    <script>
+        // =========================================================================
+        // 1. DADOS DO CÓDIGO LINHA POR LINHA (COM EXPLICAÇÕES DIDÁTICAS)
+        // =========================================================================
+        const LINHAS_CODIGO = [
+            { num: 1, texto: '#!/usr/bin/env bash', bloco: 'Cabeçalho', titulo: 'Shebang do Interpretador Bash', desc: 'Indica ao kernel do Linux que este arquivo de texto deve ser executado utilizando o interpretador Bash encontrado no ambiente do sistema.', conceito: 'Shebang (#!) e execução de scripts no Linux (atende ao RNF01 do projeto).' },
+            { num: 2, texto: '', bloco: 'Cabeçalho', titulo: 'Linha em branco', desc: 'Separa visualmente o cabeçalho das variáveis de configuração para facilitar a leitura.', conceito: 'Boas práticas de legibilidade e organização de código.' },
+            { num: 3, texto: 'ARQUIVO_LOG="/var/log/auth.log"', bloco: 'Configuração', titulo: 'Caminho do arquivo de log', desc: 'Armazena na variável ARQUIVO_LOG o local padrão onde sistemas Debian/Ubuntu registram tentativas de login e autenticação SSH.', conceito: 'Variáveis em Shell Script (não pode haver espaços antes ou depois do sinal de igual =).' },
+            { num: 4, texto: 'LIMITE=5', bloco: 'Configuração', titulo: 'Limite para detecção de força bruta', desc: 'Define que qualquer endereço IP com 5 ou mais falhas de senha será classificado como suspeito de ataque de força bruta (RF05).', conceito: 'Parâmetro configurável no código-fonte.' },
+            { num: 5, texto: 'WHITELIST="127.0.0.1 ::1"', bloco: 'Configuração', titulo: 'Lista branca de IPs protegidos', desc: 'Define os endereços de loopback (localhost IPv4 e IPv6) que nunca poderão ser bloqueados pelo firewall, evitando que o administrador se tranque fora do servidor (RF07).', conceito: 'Segurança defensiva e prevenção de auto-bloqueio.' },
+            { num: 6, texto: '', bloco: 'Configuração', titulo: 'Linha em branco', desc: 'Espaçamento entre blocos lógicos.', conceito: 'Organização visual.' },
+            { num: 7, texto: 'if [ ! -f "$ARQUIVO_LOG" ]; then', bloco: 'Validação', titulo: 'Verifica se o arquivo de log existe', desc: 'Testa se o caminho guardado em $ARQUIVO_LOG NÃO (!) existe como um arquivo comum (-f). Se não existir, entra no bloco de erro.', conceito: 'Estrutura condicional if [ ... ] e operador de teste de arquivo -f com negação !.' },
+            { num: 8, texto: '    dialog --title "Erro" --msgbox "Erro: o arquivo $ARQUIVO_LOG não existe." 8 50', bloco: 'Validação', titulo: 'Exibe janela de erro no terminal', desc: 'Usa o utilitário dialog para desenhar uma caixa de mensagem (--msgbox) com altura 8 e largura 50 avisando que o log não foi encontrado.', conceito: 'Interface de usuário em modo texto (TUI) com o comando dialog.' },
+            { num: 9, texto: '    clear', bloco: 'Validação', titulo: 'Limpa o fundo azul do terminal', desc: 'Apaga os resíduos gráficos deixados pelo dialog antes de devolver o controle ao terminal.', conceito: 'Limpeza de tela no terminal Linux.' },
+            { num: 10, texto: '    exit 1', bloco: 'Validação', titulo: 'Encerra o programa com erro', desc: 'Interrompe imediatamente a execução do script e retorna o código 1 ao sistema operacional.', conceito: 'Códigos de saída (Exit Status): 0 significa sucesso; qualquer número diferente de 0 indica erro.' },
+            { num: 11, texto: 'fi', bloco: 'Validação', titulo: 'Fim do bloco condicional', desc: 'Fecha o bloco iniciado pelo comando if na linha 7 (fi é "if" escrito ao contrário).', conceito: 'Sintaxe padrão de blocos condicionais no Bash.' },
+            { num: 12, texto: '', bloco: 'Validação', titulo: 'Linha em branco', desc: 'Separação visual.', conceito: 'Organização.' },
+            { num: 13, texto: 'falhas=$(grep "Failed password" "$ARQUIVO_LOG")', bloco: 'Análise de Log', titulo: 'Filtra linhas de senha incorreta (RF01)', desc: 'Lê o arquivo de log, filtra apenas as linhas que contêm o texto "Failed password" e guarda o resultado dentro da variável falhas.', conceito: 'Substituição de comando $(...) e filtragem de texto com grep.' },
+            { num: 14, texto: 'total=$(grep -c "Failed password" "$ARQUIVO_LOG")', bloco: 'Análise de Log', titulo: 'Conta o total de falhas', desc: 'Usa a opção -c (count) do grep para contar diretamente quantas linhas correspondem a "Failed password", evitando contar linhas vazias.', conceito: 'Contagem eficiente de ocorrências com grep -c.' },
+            { num: 15, texto: '', bloco: 'Análise de Log', titulo: 'Linha em branco', desc: 'Separação visual.', conceito: 'Organização.' },
+            { num: 16, texto: '# Extração e contagem de IPs e usuários usando apenas comandos shell (auxílio do Claude nos filtros sed)', bloco: 'Análise de Log', titulo: 'Comentário de documentação e uso de IA', desc: 'Explica o propósito das duas linhas seguintes e registra o uso do Claude na construção dos filtros de texto, conforme exigido pelo professor.', conceito: 'Documentação interna e transparência acadêmica.' },
+            { num: 17, texto: 'ips=$(echo "$falhas" | grep -oE \'from [0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+\' | cut -d\' \' -f2 | sort | uniq -c | sort -nr) # Claude', bloco: 'Análise de Log', titulo: 'Extrai, agrupa e ordena os IPs atacantes (RF02)', desc: '1) grep -oE extrai só "from X.X.X.X"; 2) cut -d\' \' -f2 corta a palavra "from" e deixa só o IP; 3) sort ordena; 4) uniq -c conta repetições; 5) sort -nr ordena do maior para o menor.', conceito: 'Pipeline Unix (|): encadeamento de ferramentas pequenas (grep, cut, sort, uniq) sem precisar de awk.', ia: true },
+            { num: 18, texto: 'usuarios=$(echo "$falhas" | sed -E \'s/.*Failed password for (invalid user )?([^ ]+) from.*/\\2/\' | sort | uniq -c | sort -nr) # Claude', bloco: 'Análise de Log', titulo: 'Extrai, agrupa e ordena os usuários atacados (RF02)', desc: 'O sed -E substitui toda a linha do log apenas pelo nome do usuário capturado no grupo (\\2), ignorando "invalid user " quando presente. Depois ordena e conta com sort | uniq -c | sort -nr.', conceito: 'Expressões Regulares Estendidas (-E) e grupos de captura no sed.', ia: true },
+            { num: 19, texto: '', bloco: 'Análise de Log', titulo: 'Linha em branco', desc: 'Separação visual.', conceito: 'Organização.' },
+            { num: 20, texto: '# Filtra IPs suspeitos usando apenas while e if do Bash', bloco: 'Força Bruta (RF05)', titulo: 'Comentário explicativo', desc: 'Indica que a filtragem do limite de tentativas é feita com estruturas nativas do Bash.', conceito: 'Legibilidade.' },
+            { num: 21, texto: 'suspeitos=""', bloco: 'Força Bruta (RF05)', titulo: 'Inicializa a lista de suspeitos', desc: 'Cria a variável suspeitos vazia antes de iniciar o laço de repetição que vai preenchê-la.', conceito: 'Inicialização de variáveis.' },
+            { num: 22, texto: 'while read -r qtd ip; do', bloco: 'Força Bruta (RF05)', titulo: 'Lê cada linha de IP e contagem', desc: 'Lê linha por linha da variável $ips, separando automaticamente a primeira coluna na variável qtd e a segunda na variável ip.', conceito: 'Laço while read para iterar sobre linhas de texto em Bash.' },
+            { num: 23, texto: '    if [ -n "$qtd" ] && [ "$qtd" -ge "$LIMITE" ]; then', bloco: 'Força Bruta (RF05)', titulo: 'Compara tentativas com o LIMITE', desc: 'Verifica se qtd não está vazia (-n) E (&&) se o número de falhas é maior ou igual (-ge) a 5 ($LIMITE).', conceito: 'Operadores de comparação numérica no Bash (-ge = greater or equal).' },
+            { num: 24, texto: '        suspeitos="$suspeitos$ip ($qtd falhas)\\n"', bloco: 'Força Bruta (RF05)', titulo: 'Adiciona IP à lista de suspeitos', desc: 'Concatena o IP e a quantidade de tentativas na variável suspeitos, adicionando uma quebra de linha (\\n) ao final.', conceito: 'Concatenação de strings em Shell Script.' },
+            { num: 25, texto: '    fi', bloco: 'Força Bruta (RF05)', titulo: 'Fecha o if interno', desc: 'Encerra a verificação do limite de tentativas.', conceito: 'Bloco condicional.' },
+            { num: 26, texto: 'done <<< "$ips"', bloco: 'Força Bruta (RF05)', titulo: 'Encerra o laço e injeta a variável $ips', desc: 'O operador <<< (Here String) envia o conteúdo da variável $ips como entrada padrão para o laço while read.', conceito: 'Redirecionamento Here String (<<<) no Bash.' },
+            { num: 27, texto: '', bloco: 'Força Bruta (RF05)', titulo: 'Linha em branco', desc: 'Separação visual.', conceito: 'Organização.' },
+            { num: 28, texto: '# RF08: Alerta ao iniciar se houver IPs suspeitos', bloco: 'Alerta (RF08)', titulo: 'Comentário do requisito RF08', desc: 'Identifica o bloco responsável pelo alerta proativo na tela.', conceito: 'Rastreabilidade com os Requisitos Funcionais.' },
+            { num: 29, texto: 'if [ -n "$suspeitos" ]; then', bloco: 'Alerta (RF08)', titulo: 'Verifica se há algum ataque detectado', desc: 'O teste -n verifica se a string $suspeitos possui tamanho maior que zero (não está vazia).', conceito: 'Teste de string não vazia (-n).' },
+            { num: 30, texto: '    dialog --title "ALERTA" --msgbox "Possível força bruta (limite $LIMITE falhas):\\n\\n$suspeitos" 12 55', bloco: 'Alerta (RF08)', titulo: 'Exibe pop-up de alerta imediato', desc: 'Mostra na tela os IPs que ultrapassaram o limite de falhas logo ao abrir o script.', conceito: 'Notificação visual de incidentes (RF08).' },
+            { num: 31, texto: 'fi', bloco: 'Alerta (RF08)', titulo: 'Fecha o bloco de alerta', desc: 'Encerra o condicional do alerta inicial.', conceito: 'Bloco condicional.' },
+            { num: 32, texto: '', bloco: 'Alerta (RF08)', titulo: 'Linha em branco', desc: 'Separação visual.', conceito: 'Organização.' },
+            { num: 33, texto: '# RF03: Menu principal', bloco: 'Menu (RF03)', titulo: 'Início da interface interativa', desc: 'Marca o início do menu principal do Mini SOC.', conceito: 'Usabilidade em terminal.' },
+            { num: 34, texto: 'while true; do', bloco: 'Menu (RF03)', titulo: 'Loop infinito do menu', desc: 'Mantém o menu reaparecendo na tela após o usuário concluir qualquer opção, até que ele escolha explicitamente "Sair".', conceito: 'Laço de repetição contínuo com o comando interno true.' },
+            { num: 35, texto: '    OPCAO=$(dialog --stdout --title "Mini SOC" --menu "Total de falhas: $total\\n\\nEscolha uma opção:" 16 60 6 \\', bloco: 'Menu (RF03)', titulo: 'Desenha o menu e captura a escolha', desc: 'O parâmetro --stdout faz o dialog imprimir o número escolhido na saída padrão, permitindo salvá-lo na variável OPCAO.', conceito: 'Captura de saída do dialog com --stdout.' },
+            { num: 36, texto: '        1 "Resumo geral (IPs e usuários)" \\', bloco: 'Menu (RF03)', titulo: 'Item 1 do menu', desc: 'Define a tag "1" e o texto descritivo exibido no menu.', conceito: 'Pares tag/descrição do dialog --menu.' },
+            { num: 37, texto: '        2 "Falhas por IP" \\', bloco: 'Menu (RF03)', titulo: 'Item 2 do menu', desc: 'Define a opção para visualizar apenas o ranking de IPs.', conceito: 'Pares tag/descrição.' },
+            { num: 38, texto: '        3 "Falhas por usuário" \\', bloco: 'Menu (RF03)', titulo: 'Item 3 do menu', desc: 'Define a opção para visualizar apenas o ranking de usuários.', conceito: 'Pares tag/descrição.' },
+            { num: 39, texto: '        4 "Gerar relatório em arquivo" \\', bloco: 'Menu (RF03)', titulo: 'Item 4 do menu', desc: 'Define a opção de exportação de relatório (RF04).', conceito: 'Pares tag/descrição.' },
+            { num: 40, texto: '        5 "Bloquear IP suspeito" \\', bloco: 'Menu (RF03)', titulo: 'Item 5 do menu', desc: 'Define a opção de resposta a incidentes no firewall (RF06).', conceito: 'Pares tag/descrição.' },
+            { num: 41, texto: '        0 "Sair")', bloco: 'Menu (RF03)', titulo: 'Item 0 do menu', desc: 'Define a opção de saída e fecha os parênteses da substituição de comando $(...).', conceito: 'Encerramento do comando dialog.' },
+            { num: 42, texto: '', bloco: 'Menu (RF03)', titulo: 'Linha em branco', desc: 'Separação visual.', conceito: 'Organização.' },
+            { num: 43, texto: '    if [ $? -ne 0 ] || [ "$OPCAO" = "0" ]; then', bloco: 'Menu (RF03)', titulo: 'Verifica saída ou tecla ESC', desc: 'A variável especial $? guarda o código de retorno do dialog. Se o usuário apertar Cancelar/ESC ($? diferente de 0) OU (||) escolher "0", encerra o programa.', conceito: 'Variável especial $? (Exit Status do último comando) e operador lógico OU (||).' },
+            { num: 44, texto: '        clear', bloco: 'Menu (RF03)', titulo: 'Limpa o terminal ao sair', desc: 'Restaura a aparência limpa do terminal.', conceito: 'Comando clear.' },
+            { num: 45, texto: '        exit 0', bloco: 'Menu (RF03)', titulo: 'Encerra com sucesso', desc: 'Finaliza o script retornando 0 (execução bem-sucedida).', conceito: 'Exit status 0.' },
+            { num: 46, texto: '    fi', bloco: 'Menu (RF03)', titulo: 'Fecha verificação de saída', desc: 'Encerra o bloco if.', conceito: 'Bloco condicional.' },
+            { num: 47, texto: '', bloco: 'Menu (RF03)', titulo: 'Linha em branco', desc: 'Separação visual.', conceito: 'Organização.' },
+            { num: 48, texto: '    case $OPCAO in', bloco: 'Opções (case)', titulo: 'Estrutura de seleção múltipla', desc: 'Direciona o fluxo do programa conforme o valor armazenado em $OPCAO (1, 2, 3, 4 ou 5).', conceito: 'Estrutura case ... esac em Shell Script.' },
+            { num: 49, texto: '        1)', bloco: 'Opções (case)', titulo: 'Caso 1: Resumo Geral', desc: 'Executa quando o usuário escolhe a opção 1.', conceito: 'Rótulo de opção no case.' },
+            { num: 50, texto: '            dialog --title "Resumo Geral" --msgbox "Total de falhas: $total\\n\\n--- Falhas por IP ---\\n$ips\\n\\n--- Falhas por usuário ---\\n$usuarios" 16 60', bloco: 'Opções (case)', titulo: 'Exibe resumo completo na tela', desc: 'Mostra em uma única janela o total de falhas, o ranking de IPs e o ranking de usuários.', conceito: 'Interpolação de variáveis dentro de aspas duplas.' },
+            { num: 51, texto: '            ;;', bloco: 'Opções (case)', titulo: 'Fim do caso 1', desc: 'O ponto-e-vírgula duplo (;;) indica o fim deste bloco dentro do case (equivalente ao break em C/Java).', conceito: 'Delimitador ;; obrigatório no case do Bash.' },
+            { num: 52, texto: '        2)', bloco: 'Opções (case)', titulo: 'Caso 2: Falhas por IP', desc: 'Executa quando o usuário escolhe a opção 2.', conceito: 'Rótulo de opção.' },
+            { num: 53, texto: '            dialog --title "Falhas por IP" --msgbox "$ips" 15 55', bloco: 'Opções (case)', titulo: 'Exibe somente os IPs', desc: 'Abre uma caixa mostrando apenas o conteúdo da variável $ips.', conceito: 'Exibição focada com dialog.' },
+            { num: 54, texto: '            ;;', bloco: 'Opções (case)', titulo: 'Fim do caso 2', desc: 'Encerra o bloco da opção 2.', conceito: 'Delimitador ;;.' },
+            { num: 55, texto: '        3)', bloco: 'Opções (case)', titulo: 'Caso 3: Falhas por Usuário', desc: 'Executa quando o usuário escolhe a opção 3.', conceito: 'Rótulo de opção.' },
+            { num: 56, texto: '            dialog --title "Falhas por Usuário" --msgbox "$usuarios" 15 55', bloco: 'Opções (case)', titulo: 'Exibe somente os usuários', desc: 'Abre uma caixa mostrando apenas o conteúdo da variável $usuarios.', conceito: 'Exibição focada com dialog.' },
+            { num: 57, texto: '            ;;', bloco: 'Opções (case)', titulo: 'Fim do caso 3', desc: 'Encerra o bloco da opção 3.', conceito: 'Delimitador ;;.' },
+            { num: 58, texto: '        4)', bloco: 'Relatório (RF04)', titulo: 'Caso 4: Gerar relatório em arquivo', desc: 'Executa quando o usuário escolhe exportar os dados para texto (RF04).', conceito: 'Persistência de dados em arquivo.' },
+            { num: 59, texto: '            arquivo="relatorio_minisoc.txt"', bloco: 'Relatório (RF04)', titulo: 'Define o nome do arquivo de saída', desc: 'Guarda o nome do arquivo que será criado no diretório atual.', conceito: 'Variável de caminho de arquivo.' },
+            { num: 60, texto: '            echo "Total de falhas: $total" > "$arquivo"', bloco: 'Relatório (RF04)', titulo: 'Cria o arquivo e grava a primeira linha', desc: 'O operador > cria o arquivo (ou sobrescreve se já existir) gravando o total de falhas.', conceito: 'Redirecionamento de saída com sobrescrita (>).' },
+            { num: 61, texto: '            echo "" >> "$arquivo"', bloco: 'Relatório (RF04)', titulo: 'Adiciona linha em branco', desc: 'O operador >> anexa conteúdo ao final do arquivo sem apagar o que já foi escrito.', conceito: 'Redirecionamento de saída em modo append (>>).' },
+            { num: 62, texto: '            echo "--- Falhas por IP ---" >> "$arquivo"', bloco: 'Relatório (RF04)', titulo: 'Grava cabeçalho de IPs', desc: 'Anexa o título da seção de IPs ao relatório.', conceito: 'Redirecionamento >>.' },
+            { num: 63, texto: '            echo "$ips" >> "$arquivo"', bloco: 'Relatório (RF04)', titulo: 'Grava lista de IPs', desc: 'Anexa o ranking de IPs no arquivo de texto.', conceito: 'Redirecionamento >>.' },
+            { num: 64, texto: '            echo "" >> "$arquivo"', bloco: 'Relatório (RF04)', titulo: 'Adiciona linha em branco', desc: 'Separação visual no relatório.', conceito: 'Redirecionamento >>.' },
+            { num: 65, texto: '            echo "--- Falhas por usuário ---" >> "$arquivo"', bloco: 'Relatório (RF04)', titulo: 'Grava cabeçalho de usuários', desc: 'Anexa o título da seção de usuários ao relatório.', conceito: 'Redirecionamento >>.' },
+            { num: 66, texto: '            echo "$usuarios" >> "$arquivo"', bloco: 'Relatório (RF04)', titulo: 'Grava lista de usuários', desc: 'Anexa o ranking de usuários no arquivo de texto.', conceito: 'Redirecionamento >>.' },
+            { num: 67, texto: '            echo "" >> "$arquivo"', bloco: 'Relatório (RF04)', titulo: 'Adiciona linha em branco', desc: 'Separação visual no relatório.', conceito: 'Redirecionamento >>.' },
+            { num: 68, texto: '            echo "--- IPs Suspeitos ---" >> "$arquivo"', bloco: 'Relatório (RF04)', titulo: 'Grava cabeçalho de suspeitos', desc: 'Anexa o título da seção de força bruta.', conceito: 'Redirecionamento >>.' },
+            { num: 69, texto: '            echo -e "$suspeitos" >> "$arquivo"', bloco: 'Relatório (RF04)', titulo: 'Grava IPs suspeitos interpretando \\n', desc: 'A flag -e faz o echo interpretar os caracteres \\n como quebras de linha reais dentro do arquivo.', conceito: 'Interpretação de caracteres de escape com echo -e.' },
+            { num: 70, texto: '            dialog --title "Relatório" --msgbox "Relatório salvo em: $arquivo" 8 50', bloco: 'Relatório (RF04)', titulo: 'Confirma geração do relatório', desc: 'Avisa visualmente que o arquivo foi salvo com sucesso.', conceito: 'Feedback ao usuário.' },
+            { num: 71, texto: '            ;;', bloco: 'Relatório (RF04)', titulo: 'Fim do caso 4', desc: 'Encerra o bloco da opção 4.', conceito: 'Delimitador ;;.' },
+            { num: 72, texto: '        5)', bloco: 'Firewall (RF06/07)', titulo: 'Caso 5: Bloquear IP suspeito', desc: 'Inicia o fluxo de resposta a incidentes no firewall (RF06 e RF07).', conceito: 'Segurança de redes e firewall.' },
+            { num: 73, texto: '            if [ -z "$suspeitos" ]; then', bloco: 'Firewall (RF06/07)', titulo: 'Verifica se existem suspeitos', desc: 'O teste -z verifica se a variável $suspeitos está vazia. Se estiver, não há nenhum IP acima do limite para bloquear.', conceito: 'Teste de string vazia (-z).' },
+            { num: 74, texto: '                dialog --msgbox "Nenhum IP com $LIMITE ou mais falhas." 7 50', bloco: 'Firewall (RF06/07)', titulo: 'Informa ausência de ataques', desc: 'Exibe mensagem informativa caso nenhum IP tenha atingido o limite.', conceito: 'Feedback ao usuário.' },
+            { num: 75, texto: '            else', bloco: 'Firewall (RF06/07)', titulo: 'Caso existam IPs suspeitos', desc: 'Segue para a tela de seleção de IP para bloqueio.', conceito: 'Bloco else.' },
+            { num: 76, texto: '                ip=$(dialog --stdout --title "Bloquear IP" --inputbox "IPs suspeitos:\\n$suspeitos\\nDigite o IP que deseja bloquear:" 14 55)', bloco: 'Firewall (RF06/07)', titulo: 'Solicita o IP ao administrador', desc: 'Abre uma caixa de digitação (--inputbox) listando os suspeitos e guarda o IP digitado na variável ip.', conceito: 'Entrada de dados via dialog --inputbox.' },
+            { num: 77, texto: '                if [ -n "$ip" ]; then', bloco: 'Firewall (RF06/07)', titulo: 'Verifica se o campo não ficou vazio', desc: 'Garante que o usuário digitou algum texto e não apenas apertou Cancelar.', conceito: 'Validação de entrada.' },
+            { num: 78, texto: '                    # RF07: Validação da whitelist e localhost antes do bloqueio (revisado com Claude)', bloco: 'Firewall (RF06/07)', titulo: 'Comentário de segurança e uso de IA', desc: 'Documenta a trava de whitelist e a revisão feita com o Claude.', conceito: 'Documentação e rastreabilidade.' },
+            { num: 79, texto: '                    if [ "$ip" = "127.0.0.1" ] || echo "$WHITELIST" | grep -q "$ip"; then', bloco: 'Firewall (RF06/07)', titulo: 'Protege localhost e Whitelist (RF07)', desc: 'Verifica se o IP digitado é 127.0.0.1 ou se aparece na variável $WHITELIST (usando grep -q silencioso). Se sim, impede o bloqueio.', conceito: 'Proteção contra negação de serviço acidental (RF07).', ia: true },
+            { num: 80, texto: '                        dialog --msgbox "IP $ip está na whitelist/localhost e não pode ser bloqueado." 8 55', bloco: 'Firewall (RF06/07)', titulo: 'Bloqueio negado pela whitelist', desc: 'Alerta o operador que o endereço é protegido.', conceito: 'Segurança operacional.' },
+            { num: 81, texto: '                    elif [ "$EUID" -ne 0 ]; then', bloco: 'Firewall (RF06/07)', titulo: 'Verifica privilégios de root (RNF04)', desc: 'A variável $EUID guarda o ID do usuário atual. No Linux, apenas o root tem UID igual a 0. Se for diferente (-ne 0), avisa que precisa de sudo.', conceito: 'Controle de privilégios e UID no Linux (atende ao RNF04).' },
+            { num: 82, texto: '                        dialog --msgbox "Erro: rode o script com sudo para bloquear IPs." 8 55', bloco: 'Firewall (RF06/07)', titulo: 'Exige execução como administrador', desc: 'Comandos de firewall (iptables) exigem permissão de superusuário (root).', conceito: 'Permissões administrativas no Linux.' },
+            { num: 83, texto: '                    else', bloco: 'Firewall (RF06/07)', titulo: 'Passou nas validações de segurança', desc: 'Se o IP não está na whitelist e o usuário é root, avança para a confirmação.', conceito: 'Fluxo seguro.' },
+            { num: 84, texto: '                        dialog --yesno "Deseja realmente BLOQUEAR o IP $ip?" 7 50', bloco: 'Firewall (RF06/07)', titulo: 'Exige confirmação manual (RF06)', desc: 'Exibe botões "Sim" e "Não" antes de alterar o firewall, atendendo estritamente ao requisito RF06.', conceito: 'Confirmação humana antes de ações críticas.' },
+            { num: 85, texto: '                        if [ $? -eq 0 ]; then', bloco: 'Firewall (RF06/07)', titulo: 'Checa se o usuário apertou "Sim"', desc: 'No dialog --yesno, apertar "Sim" retorna exit status 0 ($? -eq 0).', conceito: 'Verificação do retorno de --yesno.' },
+            { num: 86, texto: '                            iptables -I INPUT -s "$ip" -j DROP', bloco: 'Firewall (RF06/07)', titulo: 'Aplica bloqueio no firewall Linux (RF06)', desc: 'Insere (-I) no topo da cadeia de entrada (INPUT) do netfilter/iptables uma regra que descarta (-j DROP) qualquer pacote vindo da origem (-s) desse IP.', conceito: 'Gerência de redes e firewall com iptables.' },
+            { num: 87, texto: '                            dialog --msgbox "IP $ip bloqueado no firewall!" 7 50', bloco: 'Firewall (RF06/07)', titulo: 'Confirma o bloqueio aplicado', desc: 'Informa que a regra foi inserida com sucesso no iptables.', conceito: 'Feedback visual.' },
+            { num: 88, texto: '                        fi', bloco: 'Firewall (RF06/07)', titulo: 'Fecha o if da confirmação', desc: 'Encerra o bloco do --yesno.', conceito: 'Bloco condicional.' },
+            { num: 89, texto: '                    fi', bloco: 'Firewall (RF06/07)', titulo: 'Fecha o if de whitelist/root', desc: 'Encerra o bloco de validações de segurança.', conceito: 'Bloco condicional.' },
+            { num: 90, texto: '                fi', bloco: 'Firewall (RF06/07)', titulo: 'Fecha o if de entrada não vazia', desc: 'Encerra a verificação do --inputbox.', conceito: 'Bloco condicional.' },
+            { num: 91, texto: '            fi', bloco: 'Firewall (RF06/07)', titulo: 'Fecha o if de suspeitos', desc: 'Encerra a verificação inicial da opção 5.', conceito: 'Bloco condicional.' },
+            { num: 92, texto: '            ;;', bloco: 'Firewall (RF06/07)', titulo: 'Fim do caso 5', desc: 'Encerra o bloco da opção 5.', conceito: 'Delimitador ;;.' },
+            { num: 93, texto: '    esac', bloco: 'Opções (case)', titulo: 'Fim da estrutura case', desc: 'Fecha o bloco case iniciado na linha 48 (esac é "case" ao contrário).', conceito: 'Sintaxe de encerramento do case.' },
+            { num: 94, texto: 'done', bloco: 'Menu (RF03)', titulo: 'Fim do laço principal while', desc: 'Faz o script voltar para a linha 34 (while true), exibindo o menu novamente.', conceito: 'Encerramento do laço while.' }
+        ];
+
+        let linhaAtual = 1;
+
+        function renderizarListaCodigo() {
+            const container = document.getElementById('lista-linhas-codigo');
+            container.innerHTML = LINHAS_CODIGO.map(item => {
+                const isComentario = item.texto.trim().startsWith('#');
+                const corTexto = isComentario ? 'text-slate-500 italic' : 'text-slate-200';
+                const ativoClass = item.num === linhaAtual ? 'code-line-active' : 'hover:bg-slate-800/60 border-l-3 border-transparent';
+                const badgeIA = item.ia ? '<span class="ml-2 px-1.5 py-0.5 text-[10px] rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">IA</span>' : '';
+
+                return `
+                    <div id="linha-dom-${item.num}" onclick="selecionarLinha(${item.num})" class="px-3 py-0.5 flex items-start gap-3 cursor-pointer transition-colors ${ativoClass}">
+                        <span class="w-7 text-right select-none text-slate-600 shrink-0">${item.num}</span>
+                        <pre class="whitespace-pre font-mono ${corTexto} flex-1">${escapeHtml(item.texto || ' ')}${badgeIA}</pre>
+                    </div>
+                `;
+            }).join('');
+            atualizarCardExplicacao();
+        }
+
+        function selecionarLinha(num) {
+            if (num < 1) num = 1;
+            if (num > LINHAS_CODIGO.length) num = LINHAS_CODIGO.length;
+            linhaAtual = num;
+            renderizarListaCodigo();
+
+            const el = document.getElementById(`linha-dom-${num}`);
+            if (el) {
+                el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+        }
+
+        function navegarLinha(delta) {
+            selecionarLinha(linhaAtual + delta);
+        }
+
+        function atualizarCardExplicacao() {
+            const item = LINHAS_CODIGO.find(l => l.num === linhaAtual) || LINHAS_CODIGO[0];
+            document.getElementById('contador-linha').textContent = `Linha ${item.num} / ${LINHAS_CODIGO.length}`;
+            document.getElementById('card-badge-bloco').textContent = item.bloco;
+            document.getElementById('card-num-linha').textContent = `Linha ${item.num}`;
+            document.getElementById('card-titulo').textContent = item.titulo;
+            document.getElementById('card-codigo-trecho').textContent = item.texto.trim() === '' ? '(Linha em branco para espaçamento)' : item.texto;
+            document.getElementById('card-explicacao').textContent = item.desc;
+            document.getElementById('card-conceito').textContent = item.conceito;
+
+            const iaBox = document.getElementById('card-ia-box');
+            if (item.ia) {
+                iaBox.classList.remove('hidden');
+            } else {
+                iaBox.classList.add('hidden');
+            }
+        }
+
+        function copiarCodigo() {
+            const textoCompleto = LINHAS_CODIGO.map(l => l.texto).join('\n');
+            const temp = document.createElement('textarea');
+            temp.value = textoCompleto;
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+
+            const btn = document.getElementById('btn-copiar');
+            btn.textContent = 'Copiado!';
+            btn.classList.add('text-emerald-400', 'border-emerald-500');
+            setTimeout(() => {
+                btn.textContent = 'Copiar Script';
+                btn.classList.remove('text-emerald-400', 'border-emerald-500');
+            }, 2000);
+        }
+
+        // =========================================================================
+        // 2. SIMULADOR DE PIPELINE (RAIO-X GREP / CUT / SED / SORT / UNIQ)
+        // =========================================================================
+        const LOG_PADRAO = `Dec 3 10:01:02 servidor sshd[1021]: Accepted password for pablo from 192.168.1.10 port 50112 ssh2
+Dec 3 10:01:05 servidor sshd[1022]: Failed password for root from 192.168.1.50 port 44321 ssh2
+Dec 3 10:01:08 servidor sshd[1022]: Failed password for root from 192.168.1.50 port 44322 ssh2
+Dec 3 10:01:11 servidor sshd[1022]: Failed password for root from 192.168.1.50 port 44323 ssh2
+Dec 3 10:01:14 servidor sshd[1022]: Failed password for root from 192.168.1.50 port 44324 ssh2
+Dec 3 10:01:17 servidor sshd[1022]: Failed password for root from 192.168.1.50 port 44325 ssh2
+Dec 3 10:02:10 servidor sshd[1025]: Failed password for invalid user admin from 10.0.0.99 port 51234 ssh2
+Dec 3 10:02:15 servidor sshd[1025]: Failed password for invalid user admin from 10.0.0.99 port 51235 ssh2`;
+
+        let etapaIPAtual = 5;
+        let etapaUserAtual = 4;
+
+        const DESCRICOES_IP = [
+            'Etapa 1: grep "Failed password" — Ignora logins bem-sucedidos ("Accepted password") e mantém só as falhas.',
+            'Etapa 2: grep -oE \'from [0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+\' — Recorta de cada linha apenas o trecho "from + IP".',
+            'Etapa 3: cut -d\' \' -f2 — Usa o espaço como delimitador (-d) e pega o 2º campo (-f2), isolando só o IP.',
+            'Etapa 4: sort — Coloca os IPs iguais juntos em ordem alfabética (exigência do comando uniq).',
+            'Etapa 5: uniq -c — Agrupa linhas repetidas e exibe a contagem (-c) na frente de cada IP.',
+            'Etapa 6: sort -nr — Ordena numericamente (-n) de forma reversa (-r), deixando o maior atacante no topo!'
+        ];
+
+        const DESCRICOES_USER = [
+            'Etapa 1: grep "Failed password" — Filtra apenas as linhas onde houve falha de senha.',
+            'Etapa 2: sed -E \'s/.*Failed password for (invalid user )?([^ ]+) from.*/\\2/\' — Extrai só o nome do usuário.',
+            'Etapa 3: sort — Agrupa os nomes de usuários iguais lado a lado.',
+            'Etapa 4: uniq -c — Conta quantas tentativas cada usuário sofreu.',
+            'Etapa 5: sort -nr — Ordena do usuário mais atacado para o menos atacado.'
+        ];
+
+        function resetarLogExemplo() {
+            document.getElementById('editor-log').value = LOG_PADRAO;
+            atualizarPipeline();
+        }
+
+        function simularAtaqueLog() {
+            const atacantes = [
+                { ip: '10.0.0.99', user: 'invalid user admin' },
+                { ip: '10.0.0.99', user: 'invalid user suporte' },
+                { ip: '172.16.0.44', user: 'root' },
+                { ip: '192.168.1.50', user: 'root' }
+            ];
+            const sorteado = atacantes[Math.floor(Math.random() * atacantes.length)];
+            const porta = Math.floor(30000 + Math.random() * 25000);
+            const novaLinha = `Dec 3 10:05:30 servidor sshd[1099]: Failed password for ${sorteado.user} from ${sorteado.ip} port ${porta} ssh2`;
+
+            const editor = document.getElementById('editor-log');
+            editor.value = editor.value.trim() + '\n' + novaLinha;
+            atualizarPipeline();
+        }
+
+        function processarLogDados() {
+            const texto = document.getElementById('editor-log').value;
+            const linhas = texto.split('\n');
+
+            // Etapa 1: grep "Failed password"
+            const falhas = linhas.filter(l => l.includes('Failed password'));
+            const total = falhas.length;
+
+            // Pipeline IP
+            const ipEtapa2 = falhas.map(l => {
+                const m = l.match(/from [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/);
+                return m ? m[0] : '';
+            }).filter(Boolean);
+
+            const ipEtapa3 = ipEtapa2.map(s => s.split(' ')[1]);
+            const ipEtapa4 = [...ipEtapa3].sort();
+
+            const contagemIP = {};
+            ipEtapa4.forEach(ip => contagemIP[ip] = (contagemIP[ip] || 0) + 1);
+            const ipEtapa5 = Object.entries(contagemIP).map(([ip, qtd]) => `${String(qtd).padStart(7, ' ')} ${ip}`);
+            const ipEtapa6Obj = Object.entries(contagemIP).sort((a, b) => b[1] - a[1]);
+            const ipEtapa6 = ipEtapa6Obj.map(([ip, qtd]) => `${String(qtd).padStart(7, ' ')} ${ip}`);
+
+            // Pipeline Usuário
+            const userEtapa2 = falhas.map(l => {
+                const m = l.match(/Failed password for (?:invalid user )?([^ ]+) from/);
+                return m ? m[1] : '';
+            }).filter(Boolean);
+
+            const userEtapa3 = [...userEtapa2].sort();
+            const contagemUser = {};
+            userEtapa3.forEach(u => contagemUser[u] = (contagemUser[u] || 0) + 1);
+            const userEtapa4 = Object.entries(contagemUser).map(([u, qtd]) => `${String(qtd).padStart(7, ' ')} ${u}`);
+            const userEtapa5 = Object.entries(contagemUser)
+                .sort((a, b) => b[1] - a[1])
+                .map(([u, qtd]) => `${String(qtd).padStart(7, ' ')} ${u}`);
+
+            // Suspeitos (LIMITE = 5)
+            const suspeitosLista = ipEtapa6Obj
+                .filter(([_, qtd]) => qtd >= 5)
+                .map(([ip, qtd]) => `${ip} (${qtd} falhas)`);
+
+            return {
+                total,
+                falhas,
+                ipEtapas: [falhas, ipEtapa2, ipEtapa3, ipEtapa4, ipEtapa5, ipEtapa6],
+                userEtapas: [falhas, userEtapa2, userEtapa3, userEtapa4, userEtapa5],
+                ipsFinal: ipEtapa6.join('\n'),
+                usuariosFinal: userEtapa5.join('\n'),
+                suspeitosLista,
+                suspeitosTexto: suspeitosLista.join('\n')
+            };
+        }
+
+        function atualizarPipeline() {
+            const dados = processarLogDados();
+            document.getElementById('badge-total-falhas').textContent = `Total: ${dados.total}`;
+
+            document.getElementById('desc-etapa-ip').textContent = DESCRICOES_IP[etapaIPAtual];
+            document.getElementById('saida-etapa-ip').textContent = dados.ipEtapas[etapaIPAtual].join('\n') || '(nenhum resultado)';
+
+            document.getElementById('desc-etapa-user').textContent = DESCRICOES_USER[etapaUserAtual];
+            document.getElementById('saida-etapa-user').textContent = dados.userEtapas[etapaUserAtual].join('\n') || '(nenhum resultado)';
+
+            const statusEl = document.getElementById('status-suspeitos');
+            const suspeitosEl = document.getElementById('saida-suspeitos');
+            if (dados.suspeitosLista.length > 0) {
+                statusEl.textContent = `${dados.suspeitosLista.length} IP(s) acima do LIMITE=5`;
+                statusEl.className = 'px-3 py-1 rounded-full text-xs font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/40 self-start';
+                suspeitosEl.textContent = dados.suspeitosTexto;
+            } else {
+                statusEl.textContent = 'Nenhum IP atingiu 5 falhas';
+                statusEl.className = 'px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 self-start';
+                suspeitosEl.textContent = '(variável $suspeitos vazia — nenhum alerta emitido)';
+            }
+        }
+
+        function selecionarEtapaIP(idx) {
+            etapaIPAtual = idx;
+            document.querySelectorAll('.etapa-ip-btn').forEach((btn, i) => {
+                btn.className = i === idx
+                    ? 'etapa-ip-btn px-2.5 py-1.5 rounded-lg text-xs font-mono bg-emerald-600 text-white'
+                    : 'etapa-ip-btn px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-800 text-slate-300 hover:bg-slate-700';
+            });
+            atualizarPipeline();
+        }
+
+        function selecionarEtapaUser(idx) {
+            etapaUserAtual = idx;
+            document.querySelectorAll('.etapa-user-btn').forEach((btn, i) => {
+                btn.className = i === idx
+                    ? 'etapa-user-btn px-2.5 py-1.5 rounded-lg text-xs font-mono bg-purple-600 text-white'
+                    : 'etapa-user-btn px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-800 text-slate-300 hover:bg-slate-700';
+            });
+            atualizarPipeline();
+        }
+
+        // =========================================================================
+        // 3. SIMULADOR DO TERMINAL LINUX COM DIALOG (TUI)
+        // =========================================================================
+        let isRoot = true;
+        let ipsBloqueados = [];
+
+        function alternarRoot(estadoRoot) {
+            isRoot = estadoRoot;
+            const btnUser = document.getElementById('btn-modo-user');
+            const btnRoot = document.getElementById('btn-modo-root');
+            const barra = document.getElementById('terminal-titulo-barra');
+
+            if (isRoot) {
+                btnRoot.className = 'px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-emerald-600 text-white border border-emerald-500 transition';
+                btnUser.className = 'px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700 transition';
+                barra.textContent = 'root@LAB2-PXX: ~/minisoc — sudo ./minisoc.sh (EUID=0)';
+            } else {
+                btnUser.className = 'px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-amber-600 text-white border border-amber-500 transition';
+                btnRoot.className = 'px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700 transition';
+                barra.textContent = 'whothevk@LAB2-PXX: ~/minisoc — ./minisoc.sh (EUID=1000)';
+            }
+        }
+
+        function reiniciarTerminal() {
+            const tela = document.getElementById('tela-terminal');
+            tela.className = 'bg-[#1b4999] min-h-[430px] p-4 sm:p-8 flex flex-col items-center justify-center font-mono transition-colors duration-200';
+
+            const dados = processarLogDados();
+            if (dados.suspeitosLista.length > 0) {
+                mostrarDialogMsgbox(
+                    'ALERTA',
+                    `Possível força bruta (limite 5 falhas):\n\n${dados.suspeitosTexto}`,
+                    () => mostrarMenuPrincipal(),
+                    true
+                );
+            } else {
+                mostrarMenuPrincipal();
+            }
+        }
+
+        function mostrarDialogMsgbox(titulo, mensagem, onOk, isAlerta = false) {
+            const container = document.getElementById('dialog-container');
+            const corTitulo = isAlerta ? 'text-rose-700 font-bold' : 'text-blue-900 font-bold';
+
+            container.innerHTML = `
+                <div class="bg-[#d4d4d4] text-black border-2 border-white p-1 dialog-shadow">
+                    <div class="border border-slate-600 p-4">
+                        <div class="text-center -mt-7 mb-3">
+                            <span class="bg-[#d4d4d4] px-2 ${corTitulo} text-sm">${escapeHtml(titulo)}</span>
+                        </div>
+                        <pre class="whitespace-pre-wrap font-mono text-xs sm:text-sm text-slate-900 leading-relaxed mb-5">${escapeHtml(mensagem)}</pre>
+                        <div class="flex justify-center border-t border-slate-400 pt-3">
+                            <button id="dialog-btn-ok" class="px-5 py-1 bg-[#1b4999] text-white font-bold text-xs sm:text-sm tracking-wide hover:bg-blue-800 focus:outline-none">
+                                &lt;  OK  &gt;
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            document.getElementById('dialog-btn-ok').onclick = onOk;
+        }
+
+        function mostrarMenuPrincipal() {
+            const dados = processarLogDados();
+            const container = document.getElementById('dialog-container');
+
+            const opcoes = [
+                { id: '1', label: 'Resumo geral (IPs e usuários)' },
+                { id: '2', label: 'Falhas por IP' },
+                { id: '3', label: 'Falhas por usuário' },
+                { id: '4', label: 'Gerar relatório em arquivo' },
+                { id: '5', label: 'Bloquear IP suspeito' },
+                { id: '0', label: 'Sair' }
+            ];
+
+            container.innerHTML = `
+                <div class="bg-[#d4d4d4] text-black border-2 border-white p-1 dialog-shadow">
+                    <div class="border border-slate-600 p-4">
+                        <div class="text-center -mt-7 mb-3">
+                            <span class="bg-[#d4d4d4] px-2 text-blue-900 font-bold text-sm">Mini SOC</span>
+                        </div>
+                        <p class="text-xs sm:text-sm text-slate-900 mb-3">Total de falhas: <strong>${dados.total}</strong><br><br>Escolha uma opção:</p>
+                        
+                        <div class="bg-[#c4c4c4] border border-slate-500 p-2 space-y-1 mb-4">
+                            ${opcoes.map(op => `
+                                <button onclick="executarOpcaoMenu('${op.id}')" class="w-full text-left px-3 py-1.5 text-xs sm:text-sm flex items-center gap-4 hover:bg-[#1b4999] hover:text-white group transition-colors">
+                                    <span class="font-bold text-blue-900 group-hover:text-amber-300 w-4">${op.id}</span>
+                                    <span>${op.label}</span>
+                                </button>
+                            `).join('')}
+                        </div>
+
+                        <div class="flex justify-center gap-6 border-t border-slate-400 pt-3">
+                            <button onclick="executarOpcaoMenu('0')" class="px-4 py-1 bg-slate-600 text-white text-xs sm:text-sm hover:bg-slate-700">
+                                &lt; Cancelar &gt;
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function executarOpcaoMenu(opcao) {
+            const dados = processarLogDados();
+
+            if (opcao === '0') {
+                const tela = document.getElementById('tela-terminal');
+                tela.className = 'bg-slate-950 min-h-[430px] p-6 flex flex-col items-start justify-start font-mono transition-colors duration-200';
+                document.getElementById('dialog-container').innerHTML = `
+                    <div class="text-emerald-400 text-xs sm:text-sm space-y-2">
+                        <p>$ clear</p>
+                        <p>$ exit 0</p>
+                        <p class="text-slate-400 mt-4">Script encerrado com sucesso (código 0). Clique em "↻ Reiniciar Script" acima para abrir novamente.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            if (opcao === '1') {
+                const msg = `Total de falhas: ${dados.total}\n\n--- Falhas por IP ---\n${dados.ipsFinal || '(vazio)'}\n\n--- Falhas por usuário ---\n${dados.usuariosFinal || '(vazio)'}`;
+                mostrarDialogMsgbox('Resumo Geral', msg, () => mostrarMenuPrincipal());
+            } else if (opcao === '2') {
+                mostrarDialogMsgbox('Falhas por IP', dados.ipsFinal || 'Nenhuma falha registrada.', () => mostrarMenuPrincipal());
+            } else if (opcao === '3') {
+                mostrarDialogMsgbox('Falhas por Usuário', dados.usuariosFinal || 'Nenhuma falha registrada.', () => mostrarMenuPrincipal());
+            } else if (opcao === '4') {
+                const arquivo = 'relatorio_minisoc.txt';
+                const textoRelatorio = `Total de falhas: ${dados.total}\n\n--- Falhas por IP ---\n${dados.ipsFinal}\n\n--- Falhas por usuário ---\n${dados.usuariosFinal}\n\n--- IPs Suspeitos ---\n${dados.suspeitosTexto}`;
+                document.getElementById('conteudo-arquivo-relatorio').textContent = textoRelatorio;
+                mostrarDialogMsgbox('Relatório', `Relatório salvo em: ${arquivo}`, () => mostrarMenuPrincipal());
+            } else if (opcao === '5') {
+                if (dados.suspeitosLista.length === 0) {
+                    mostrarDialogMsgbox('Aviso', 'Nenhum IP com 5 ou mais falhas.', () => mostrarMenuPrincipal());
+                } else {
+                    mostrarDialogInputBloqueio(dados.suspeitosTexto, dados.suspeitosLista[0].split(' ')[0]);
+                }
+            }
+        }
+
+        function mostrarDialogInputBloqueio(suspeitosTexto, sugestaoIP) {
+            const container = document.getElementById('dialog-container');
+            container.innerHTML = `
+                <div class="bg-[#d4d4d4] text-black border-2 border-white p-1 dialog-shadow">
+                    <div class="border border-slate-600 p-4">
+                        <div class="text-center -mt-7 mb-3">
+                            <span class="bg-[#d4d4d4] px-2 text-blue-900 font-bold text-sm">Bloquear IP</span>
+                        </div>
+                        <pre class="whitespace-pre-wrap font-mono text-xs sm:text-sm text-slate-900 mb-3">IPs suspeitos:\n${escapeHtml(suspeitosTexto)}\n\nDigite o IP que deseja bloquear (tente digitar 127.0.0.1 para testar a whitelist):</pre>
+                        
+                        <input id="input-ip-bloqueio" type="text" value="${escapeHtml(sugestaoIP)}" class="w-full bg-white border border-slate-600 px-2.5 py-1.5 font-mono text-xs sm:text-sm text-black focus:outline-none focus:border-blue-800 mb-4" />
+
+                        <div class="flex justify-center gap-4 border-t border-slate-400 pt-3">
+                            <button onclick="processarBloqueioIP()" class="px-4 py-1 bg-[#1b4999] text-white font-bold text-xs sm:text-sm hover:bg-blue-800">
+                                &lt;  OK  &gt;
+                            </button>
+                            <button onclick="mostrarMenuPrincipal()" class="px-4 py-1 bg-slate-600 text-white text-xs sm:text-sm hover:bg-slate-700">
+                                &lt; Cancelar &gt;
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function processarBloqueioIP() {
+            const ip = document.getElementById('input-ip-bloqueio').value.trim();
+            if (!ip) {
+                mostrarMenuPrincipal();
+                return;
+            }
+
+            // RF07: Whitelist e localhost
+            const whitelist = ['127.0.0.1', '::1'];
+            if (ip === '127.0.0.1' || whitelist.includes(ip)) {
+                mostrarDialogMsgbox(
+                    'Whitelist (RF07)',
+                    `IP ${ip} está na whitelist/localhost e não pode ser bloqueado.`,
+                    () => mostrarMenuPrincipal(),
+                    true
+                );
+                return;
+            }
+
+            // RNF04: Verifica se é root ($EUID -ne 0)
+            if (!isRoot) {
+                mostrarDialogMsgbox(
+                    'Permissão Negada (RNF04)',
+                    'Erro: rode o script com sudo para bloquear IPs.\n\n(Alterne para "sudo ./minisoc.sh" no botão acima para testar o bloqueio)',
+                    () => mostrarMenuPrincipal(),
+                    true
+                );
+                return;
+            }
+
+            // RF06: Confirmação manual --yesno
+            const container = document.getElementById('dialog-container');
+            container.innerHTML = `
+                <div class="bg-[#d4d4d4] text-black border-2 border-white p-1 dialog-shadow">
+                    <div class="border border-slate-600 p-4">
+                        <div class="text-center -mt-7 mb-3">
+                            <span class="bg-[#d4d4d4] px-2 text-rose-700 font-bold text-sm">Confirmação (RF06)</span>
+                        </div>
+                        <p class="font-mono text-xs sm:text-sm text-slate-900 mb-5 text-center">Deseja realmente BLOQUEAR o IP <strong>${escapeHtml(ip)}</strong>?</p>
+                        <div class="flex justify-center gap-6 border-t border-slate-400 pt-3">
+                            <button onclick="confirmarIptables('${escapeHtml(ip)}')" class="px-5 py-1 bg-[#1b4999] text-white font-bold text-xs sm:text-sm hover:bg-blue-800">
+                                &lt; Sim &gt;
+                            </button>
+                            <button onclick="mostrarMenuPrincipal()" class="px-5 py-1 bg-slate-600 text-white text-xs sm:text-sm hover:bg-slate-700">
+                                &lt; Não &gt;
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function confirmarIptables(ip) {
+            if (!ipsBloqueados.includes(ip)) {
+                ipsBloqueados.push(ip);
+            }
+            const listaEl = document.getElementById('lista-iptables');
+            listaEl.innerHTML = ipsBloqueados.map(item =>
+                `<div class="text-rose-400">DROP  all  --  ${escapeHtml(item)}  0.0.0.0/0  <span class="text-slate-500"># iptables -I INPUT -s ${escapeHtml(item)} -j DROP</span></div>`
+            ).join('');
+
+            mostrarDialogMsgbox('Firewall Atualizado', `IP ${ip} bloqueado no firewall!`, () => mostrarMenuPrincipal());
+        }
+
+        // =========================================================================
+        // UTILITÁRIOS E NAVEGAÇÃO ENTRE ABAS
+        // =========================================================================
+        function mudarAba(aba) {
+            ['codigo', 'pipeline', 'terminal'].forEach(nome => {
+                const sec = document.getElementById(`aba-${nome}`);
+                const btn = document.getElementById(`tab-btn-${nome}`);
+                if (nome === aba) {
+                    sec.classList.remove('hidden');
+                    btn.className = 'tab-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-emerald-600 text-white shadow';
+                } else {
+                    sec.classList.add('hidden');
+                    btn.className = 'tab-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-400 hover:text-white hover:bg-slate-800';
+                }
+            });
+
+            if (aba === 'pipeline') atualizarPipeline();
+            if (aba === 'terminal') reiniciarTerminal();
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        // Inicialização ao carregar a página
+        window.onload = function () {
+            renderizarListaCodigo();
+            resetarLogExemplo();
+            reiniciarTerminal();
+        };
+    </script>
+</body>
+</html>
